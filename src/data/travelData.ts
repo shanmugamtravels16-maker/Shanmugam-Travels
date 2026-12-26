@@ -13,10 +13,10 @@ export const BRAND_CONTACT = {
   name: 'Shanmugam Travels and Tourism',
   shortName: 'Shanmugam Travels',
   email: 'shanmugamtravels16@gmail.com',
-  phoneDisplay: '+91 86181 02603',
-  phoneHref: 'tel:+918618102603',
-  whatsappNumber: '918618102603',
-  whatsappDefaultHref: 'https://wa.me/918618102603?text=' + encodeURIComponent('Hello Shanmugam Travels and Tourism, I would like to inquire about a trip.'),
+  phoneDisplay: '+91 86181 02630',
+  phoneHref: 'tel:+918618102630',
+  whatsappNumber: '918618102630',
+  whatsappDefaultHref: 'https://wa.me/918618102630?text=' + encodeURIComponent('Hello Shanmugam Travels and Tourism, I would like to inquire about a trip.'),
   logoUrl: '/assets/aistudio/WhatsApp_Image_2025-11-27_at_17.46.47_ce1f0141_2c89769c.jpg',
   transparentLogoUrl: '/assets/shanmugam_logo_transparent.png',
   hours: '24 × 7 Dispatch & Pilgrimage Desk',
@@ -404,7 +404,7 @@ export const PROCESS_STEPS: ProcessStep[] = [
     step: '02',
     title: 'Send via WhatsApp or Email',
     detail:
-      'Submit your request and tap WhatsApp (+91 86181 02603) or Open in Gmail to share your pre-filled details with our team in one click.',
+      'Submit your request and tap WhatsApp (+91 86181 02630) or Open in Gmail to share your pre-filled details with our team in one click.',
   },
   {
     step: '03',
@@ -428,7 +428,7 @@ export const FAQS: FaqItem[] = [
   {
     question: 'How do I get a custom quote for my trip?',
     answer:
-      'No prices are fixed online because every route, vehicle, and schedule is customized for your group. Just request a quote using the form, WhatsApp us at +91 86181 02603, or email shanmugamtravels16@gmail.com for a fast, tailored plan.',
+      'No prices are fixed online because every route, vehicle, and schedule is customized for your group. Just request a quote using the form, WhatsApp us at +91 86181 02630, or email shanmugamtravels16@gmail.com for a fast, tailored plan.',
   },
   {
     question: 'Can you assist senior citizens and early-morning darshan timings?',
@@ -443,7 +443,7 @@ export const FAQS: FaqItem[] = [
   {
     question: 'How can I change my travel date or route after booking?',
     answer:
-      'Call or message us on WhatsApp at +91 86181 02603 or reply to your booking email at shanmugamtravels16@gmail.com with your booking ID. We accommodate date, pickup, or route updates smoothly.',
+      'Call or message us on WhatsApp at +91 86181 02630 or reply to your booking email at shanmugamtravels16@gmail.com with your booking ID. We accommodate date, pickup, or route updates smoothly.',
   },
 ];
 
