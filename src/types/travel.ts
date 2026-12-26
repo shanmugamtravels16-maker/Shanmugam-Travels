@@ -75,6 +75,7 @@ export interface TestimonialItem {
 export type TripType =
   | 'pilgrimage'
   | 'adventure'
+  | 'party'
   | 'group'
   | 'outstation-round'
   | 'outstation-oneway'

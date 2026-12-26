@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +12,152 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const OWNER_EMAIL = (process.env.BOOKING_TO_EMAIL || 'shanmugamtravels16@gmail.com').trim();
 const IS_PROD = process.env.NODE_ENV === 'production';
+
+const DATA_DIR = path.resolve(__dirname, 'data');
+const BOOKINGS_FILE = path.resolve(DATA_DIR, 'owner-bookings.json');
+const OWNER_AUTH_FILE = path.resolve(DATA_DIR, 'owner-auth.json');
+const MAX_STORED_BOOKINGS = 500;
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const ALLOWED_STATUSES = ['Pending Review', 'Confirmed', 'Completed', 'Cancelled'] as const;
+type OwnerBookingStatus = (typeof ALLOWED_STATUSES)[number];
+
+interface StoredBooking extends BookingPayload {
+  createdAt: string;
+  status: OwnerBookingStatus;
+}
+
+interface OwnerAuthRecord {
+  salt: string;
+  hash: string;
+  createdAt: string;
+}
+
+const ownerSessions = new Map<string, number>();
+
+function ensureDataDir(): void {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+  }
+}
+
+function isConfinedPath(targetPath: string): boolean {
+  const resolved = path.resolve(targetPath);
+  return resolved.startsWith(DATA_DIR + path.sep);
+}
+
+function atomicWriteJson(targetPath: string, value: unknown): void {
+  ensureDataDir();
+  if (!isConfinedPath(targetPath)) {
+    throw new Error('Invalid storage path.');
+  }
+  const tmpPath = path.resolve(DATA_DIR, `.tmp-${crypto.randomBytes(8).toString('hex')}.json`);
+  if (!isConfinedPath(tmpPath)) {
+    throw new Error('Invalid temp storage path.');
+  }
+  fs.writeFileSync(tmpPath, JSON.stringify(value, null, 2), { encoding: 'utf8', mode: 0o600 });
+  fs.renameSync(tmpPath, targetPath);
+}
+
+function loadStoredBookings(): StoredBooking[] {
+  try {
+    if (!isConfinedPath(BOOKINGS_FILE) || !fs.existsSync(BOOKINGS_FILE)) return [];
+    const raw = fs.readFileSync(BOOKINGS_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as StoredBooking[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredBookings(bookings: StoredBooking[]): void {
+  atomicWriteJson(BOOKINGS_FILE, bookings.slice(0, MAX_STORED_BOOKINGS));
+}
+
+function loadOwnerAuth(): OwnerAuthRecord | null {
+  try {
+    if (!isConfinedPath(OWNER_AUTH_FILE) || !fs.existsSync(OWNER_AUTH_FILE)) return null;
+    const raw = fs.readFileSync(OWNER_AUTH_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<OwnerAuthRecord>;
+    if (typeof parsed.salt === 'string' && typeof parsed.hash === 'string') {
+      return {
+        salt: parsed.salt,
+        hash: parsed.hash,
+        createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : '',
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function getEnvOwnerPassword(): string {
+  return (process.env.OWNER_ADMIN_PASSWORD || '').trim();
+}
+
+function hashPassword(password: string): { salt: string; hash: string } {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return { salt, hash };
+}
+
+function verifyPasswordAgainstScrypt(password: string, record: OwnerAuthRecord): boolean {
+  try {
+    const derived = crypto.scryptSync(password, record.salt, 64);
+    const stored = Buffer.from(record.hash, 'hex');
+    if (derived.length !== stored.length) return false;
+    return crypto.timingSafeEqual(derived, stored);
+  } catch {
+    return false;
+  }
+}
+
+function verifyPlainPasswordConstantTime(input: string, expected: string): boolean {
+  const a = crypto.createHash('sha256').update(input).digest();
+  const b = crypto.createHash('sha256').update(expected).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+function createOwnerSession(): string {
+  const now = Date.now();
+  for (const [tok, exp] of ownerSessions.entries()) {
+    if (now > exp) ownerSessions.delete(tok);
+  }
+  const token = crypto.randomBytes(32).toString('base64url');
+  ownerSessions.set(token, now + SESSION_TTL_MS);
+  return token;
+}
+
+function extractBearerToken(req: express.Request): string | null {
+  const header = req.headers.authorization;
+  if (typeof header !== 'string' || !header.startsWith('Bearer ')) return null;
+  const token = header.slice('Bearer '.length).trim();
+  return token || null;
+}
+
+function isOwnerTokenValid(token: string | null): boolean {
+  if (!token) return false;
+  const exp = ownerSessions.get(token);
+  if (!exp) return false;
+  if (Date.now() > exp) {
+    ownerSessions.delete(token);
+    return false;
+  }
+  return true;
+}
+
+function requireOwnerAuth(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+): void {
+  const token = extractBearerToken(req);
+  if (!isOwnerTokenValid(token)) {
+    res.status(401).json({ ok: false, error: 'Owner sign-in required.' });
+    return;
+  }
+  next();
+}
 
 interface BookingPayload {
   referenceId: string;
@@ -251,6 +398,141 @@ async function startServer() {
     });
   });
 
+  // Owner authentication & private bookings routes (never accessible to customers)
+  app.get('/api/owner/status', (req, res) => {
+    const envConfigured = Boolean(getEnvOwnerPassword());
+    const passwordClaimed = Boolean(loadOwnerAuth());
+    const token = extractBearerToken(req);
+    res.json({
+      envConfigured,
+      passwordClaimed,
+      authenticated: isOwnerTokenValid(token),
+      mailConfigured: Boolean(getMailProvider()),
+      ownerEmail: OWNER_EMAIL,
+    });
+  });
+
+  app.post('/api/owner/setup', (req, res) => {
+    const ip = getClientIp(req);
+    if (!checkRateLimit(`owner-setup:${ip}`, 5, 10 * 60 * 1000)) {
+      res.status(429).json({ ok: false, error: 'Too many attempts. Please wait a few minutes.' });
+      return;
+    }
+    if (getEnvOwnerPassword() || loadOwnerAuth()) {
+      res.status(403).json({
+        ok: false,
+        error: 'Owner password is already configured. Please sign in.',
+      });
+      return;
+    }
+    const body = req.body as Record<string, unknown> | undefined;
+    const password = typeof body?.password === 'string' ? body.password.trim() : '';
+    if (password.length < 8 || password.length > 128) {
+      res.status(400).json({
+        ok: false,
+        error: 'Please choose a password with at least 8 characters.',
+      });
+      return;
+    }
+    const { salt, hash } = hashPassword(password);
+    atomicWriteJson(OWNER_AUTH_FILE, {
+      salt,
+      hash,
+      createdAt: new Date().toISOString(),
+    } satisfies OwnerAuthRecord);
+
+    const token = createOwnerSession();
+    res.json({ ok: true, token });
+  });
+
+  app.post('/api/owner/login', (req, res) => {
+    const ip = getClientIp(req);
+    if (!checkRateLimit(`owner-login:${ip}`, 8, 10 * 60 * 1000)) {
+      res.status(429).json({
+        ok: false,
+        error: 'Too many sign-in attempts. Please wait 10 minutes.',
+      });
+      return;
+    }
+    const body = req.body as Record<string, unknown> | undefined;
+    const password = typeof body?.password === 'string' ? body.password.trim() : '';
+    if (!password) {
+      res.status(400).json({ ok: false, error: 'Please enter your owner password.' });
+      return;
+    }
+
+    const envPass = getEnvOwnerPassword();
+    let valid = false;
+    if (envPass) {
+      valid = verifyPlainPasswordConstantTime(password, envPass);
+    } else {
+      const record = loadOwnerAuth();
+      if (!record) {
+        res.status(409).json({
+          ok: false,
+          error: 'No owner password is set yet. Please create one first.',
+        });
+        return;
+      }
+      valid = verifyPasswordAgainstScrypt(password, record);
+    }
+
+    if (!valid) {
+      res.status(401).json({ ok: false, error: 'Incorrect password.' });
+      return;
+    }
+
+    const token = createOwnerSession();
+    res.json({ ok: true, token });
+  });
+
+  app.post('/api/owner/logout', (req, res) => {
+    const token = extractBearerToken(req);
+    if (token) {
+      ownerSessions.delete(token);
+    }
+    res.json({ ok: true });
+  });
+
+  app.get('/api/owner/bookings', requireOwnerAuth, (_req, res) => {
+    res.json({
+      bookings: loadStoredBookings(),
+      mailConfigured: Boolean(getMailProvider()),
+      ownerEmail: OWNER_EMAIL,
+    });
+  });
+
+  app.patch('/api/owner/bookings/:referenceId', requireOwnerAuth, (req, res) => {
+    const refId = cleanText(req.params.referenceId, 40);
+    const body = req.body as Record<string, unknown> | undefined;
+    const status = typeof body?.status === 'string' ? body.status : '';
+    if (!refId || !(ALLOWED_STATUSES as readonly string[]).includes(status)) {
+      res.status(400).json({ ok: false, error: 'Invalid booking status.' });
+      return;
+    }
+    const bookings = loadStoredBookings();
+    const idx = bookings.findIndex((b) => b.referenceId === refId);
+    if (idx === -1) {
+      res.status(404).json({ ok: false, error: 'Booking not found.' });
+      return;
+    }
+    bookings[idx] = { ...bookings[idx], status: status as OwnerBookingStatus };
+    saveStoredBookings(bookings);
+    res.json({ ok: true, booking: bookings[idx] });
+  });
+
+  app.delete('/api/owner/bookings/:referenceId', requireOwnerAuth, (req, res) => {
+    const refId = cleanText(req.params.referenceId, 40);
+    const bookings = loadStoredBookings();
+    const filtered = bookings.filter((b) => b.referenceId !== refId);
+    if (filtered.length === bookings.length) {
+      res.status(404).json({ ok: false, error: 'Booking not found.' });
+      return;
+    }
+    saveStoredBookings(filtered);
+    res.json({ ok: true });
+  });
+
   app.post('/api/send-booking', async (req, res) => {
     const ip = getClientIp(req);
     if (!checkRateLimit(`booking:${ip}`, 8, 10 * 60 * 1000)) {
@@ -294,13 +576,31 @@ async function startServer() {
       return;
     }
 
+    // Save every valid customer booking into the private owner-only server store
+    try {
+      const existing = loadStoredBookings();
+      const record: StoredBooking = {
+        ...payload,
+        createdAt: new Date().toLocaleDateString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+        }),
+        status: 'Pending Review',
+      };
+      const deduped = existing.filter((b) => b.referenceId !== record.referenceId);
+      saveStoredBookings([record, ...deduped]);
+    } catch {
+      // Keep booking submission moving even if disk write fails
+    }
+
     const provider = getMailProvider();
     if (!provider) {
       res.json({
         sent: false,
         configured: false,
         recipient: OWNER_EMAIL,
-        error: 'Automatic email delivery is waiting for mail settings on the server.',
+        error: 'Saved for our team! Automatic email delivery is waiting for mail settings on the server.',
       });
       return;
     }
@@ -317,12 +617,12 @@ async function startServer() {
         sent: false,
         configured: true,
         recipient: OWNER_EMAIL,
-        error: 'Could not send automatically right now. Please tap Open in Gmail below.',
+        error: 'Saved for our team! Could not send automatically right now. Please tap Open in Gmail below.',
       });
     }
   });
 
-  app.post('/api/test-email', async (req, res) => {
+  app.post('/api/test-email', requireOwnerAuth, async (req, res) => {
     const ip = getClientIp(req);
     if (!checkRateLimit(`test:${ip}`, 3, 10 * 60 * 1000)) {
       res.status(429).json({

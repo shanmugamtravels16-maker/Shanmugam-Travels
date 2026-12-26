@@ -47,6 +47,11 @@ export function buildGmailWebHref(b: PortalBooking): string {
   return `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(BRAND_CONTACT.email)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
+export function buildWhatsAppBookingHref(b: PortalBooking): string {
+  const { body } = formatBookingEmailText(b);
+  return `https://wa.me/${BRAND_CONTACT.whatsappNumber}?text=${encodeURIComponent(body)}`;
+}
+
 export async function sendBookingEmailToOwner(b: PortalBooking): Promise<EmailDeliveryResult> {
   const vehicleName = FLEET_VEHICLES.find((v) => v.id === b.vehicleId)?.name ?? b.vehicleId;
   const tripType = TRIP_TYPE_LABELS[b.tripType] ?? b.tripType;

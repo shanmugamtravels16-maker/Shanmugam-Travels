@@ -88,6 +88,16 @@ export const savePortalBookings = (bookings: PortalBooking[]): void => {
   }
 };
 
+export const clearLegacyPublicBookings = (): void => {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(BOOKINGS_KEY);
+    window.localStorage.removeItem(LEGACY_BOOKINGS_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+};
+
 export const formatInr = (value: number) =>
   new Intl.NumberFormat('en-IN', {
     style: 'currency',

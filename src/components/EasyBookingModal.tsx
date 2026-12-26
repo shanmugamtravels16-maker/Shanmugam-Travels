@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Mail,
   MapPin,
+  MessageCircle,
   Minus,
   Plus,
   Printer,
@@ -12,6 +13,7 @@ import { BRAND_CONTACT, POPULAR_LOCATIONS } from '../data/travelData';
 import {
   buildGmailWebHref,
   buildMailtoHref,
+  buildWhatsAppBookingHref,
   sendBookingEmailToOwner,
   type EmailDeliveryResult,
 } from '../lib/bookingEmail';
@@ -21,7 +23,7 @@ import { BrandLogoMark } from './BrandLogo';
 
 interface EasyBookingModalProps {
   pkg: PilgrimagePackage | null;
-  category?: 'pilgrimage' | 'adventure' | 'group';
+  category?: 'pilgrimage' | 'adventure' | 'party' | 'group';
   onClose: () => void;
   onBooked: (booking: PortalBooking) => void;
 }
@@ -78,6 +80,7 @@ export const EasyBookingModal: React.FC<EasyBookingModalProps> = ({
   if (!pkg) return null;
 
   const isAdventure = category === 'adventure' || pkg.code.startsWith('ST-A');
+  const isParty = category === 'party' || pkg.code.startsWith('ST-P');
   const isGroup = category === 'group' || pkg.code.startsWith('ST-G');
   const todayIso = new Date().toISOString().split('T')[0];
 
@@ -113,7 +116,13 @@ export const EasyBookingModal: React.FC<EasyBookingModalProps> = ({
       packageTitle: pkg.title,
       tierId: withHotel ? 'comfort' : 'standard',
       tierName: withHotel ? 'Cab + Hotel Stay' : 'Cab Only',
-      tripType: isGroup ? 'group' : isAdventure ? 'adventure' : 'pilgrimage',
+      tripType: isGroup
+        ? 'group'
+        : isParty
+          ? 'party'
+          : isAdventure
+            ? 'adventure'
+            : 'pilgrimage',
       vehicleId:
         people > 20
           ? 'coach'
@@ -245,13 +254,22 @@ export const EasyBookingModal: React.FC<EasyBookingModalProps> = ({
 
             <div className="mt-7 flex flex-wrap gap-3">
               <a
+                href={buildWhatsAppBookingHref(confirmed)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg bg-[#16A34A] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#15803D]"
+              >
+                <MessageCircle className="h-4 w-4" />
+                <span>Send on WhatsApp</span>
+              </a>
+              <a
                 href={buildGmailWebHref(confirmed)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg bg-[#0B344D] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#104666]"
               >
                 <Mail className="h-4 w-4" />
-                <span>{emailResult?.sent ? 'Send Another Copy (Gmail)' : 'Open in Gmail'}</span>
+                <span>{emailResult?.sent ? 'Send Copy (Gmail)' : 'Open in Gmail'}</span>
               </a>
               <a
                 href={buildMailtoHref(confirmed)}
@@ -294,9 +312,11 @@ export const EasyBookingModal: React.FC<EasyBookingModalProps> = ({
                   <p className="text-xs font-medium text-[#A8710B]">
                     {isGroup
                       ? 'Group Trip'
-                      : isAdventure
-                        ? 'Adventure Trip'
-                        : 'Temple Pilgrimage'}{' '}
+                      : isParty
+                        ? 'Party & Beach Getaway'
+                        : isAdventure
+                          ? 'Adventure Trip'
+                          : 'Temple Pilgrimage'}{' '}
                     · {isGroup ? pkg.states : pkg.region} · {pkg.duration}
                   </p>
                   <h3 className="mt-1 font-display text-2xl font-bold text-slate-900">
@@ -309,9 +329,11 @@ export const EasyBookingModal: React.FC<EasyBookingModalProps> = ({
                   <p className="text-sm font-semibold text-slate-900">
                     {isGroup
                       ? 'Group Highlights'
-                      : isAdventure
-                        ? 'Places & Highlights'
-                        : 'Temples Covered'}
+                      : isParty
+                        ? 'Nightlife, Beaches & Highlights'
+                        : isAdventure
+                          ? 'Places & Highlights'
+                          : 'Temples Covered'}
                   </p>
                   <ul className="mt-2 space-y-1.5 text-xs text-slate-700">
                     {pkg.temples.map((t) => (
@@ -347,9 +369,11 @@ export const EasyBookingModal: React.FC<EasyBookingModalProps> = ({
                 <h4 className="font-display text-xl font-bold text-slate-900">
                   {isGroup
                     ? 'Request This Group Trip'
-                    : isAdventure
-                      ? 'Request This Adventure Trip'
-                      : 'Request This Temple Trip'}
+                    : isParty
+                      ? 'Request This Party Trip'
+                      : isAdventure
+                        ? 'Request This Adventure Trip'
+                        : 'Request This Temple Trip'}
                 </h4>
                 <p className="mt-1 text-xs text-slate-500">
                   Share your details below and we will send your custom itinerary and confirmation.
@@ -517,7 +541,23 @@ export const EasyBookingModal: React.FC<EasyBookingModalProps> = ({
               </button>
 
               <p className="text-center text-xs text-slate-500">
-                No payment required now. Our team will contact you with a customized quote.
+                No payment required now. Call / WhatsApp{' '}
+                <a
+                  href={BRAND_CONTACT.whatsappDefaultHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-[#15803D] underline"
+                >
+                  {BRAND_CONTACT.phoneDisplay}
+                </a>{' '}
+                or email{' '}
+                <a
+                  href={`mailto:${BRAND_CONTACT.email}`}
+                  className="font-semibold text-[#0B344D] underline"
+                >
+                  {BRAND_CONTACT.email}
+                </a>
+                .
               </p>
             </form>
           </div>
